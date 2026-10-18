@@ -80,3 +80,12 @@
  (libraries backend_startup mirage-crypto-pbkdf2)
  (link_flags :standard -cclib "-z solo5-abi=%{env:MODE=spt}"
    -cclib "-u __solo5_mft1_note"))
+
+(rule (targets smoke_cpu_rng.ml) (deps ../test_cpu_rng.ml)
+ (action (copy %{deps} %{targets})))
+(executable
+ (name smoke_cpu_rng) (modules smoke_cpu_rng) (modes native)
+ (enabled_if (= %{context_name} solo5))
+ (libraries backend_startup mirage-crypto-rng)
+ (link_flags :standard -cclib "-z solo5-abi=%{env:MODE=spt}"
+   -cclib "-u __solo5_mft1_note"))

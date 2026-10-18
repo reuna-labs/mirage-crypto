@@ -28,7 +28,8 @@ On Unix, `getrandom()` (and `getentropy()`) or `/dev/urandom` are used for
 random number generation. On MirageOS, entropy harvesting and feeding uses
 non-deterministic execution time ([whirlwind RNG](https://www.ieee-security.org/TC/SP2014/papers/Not-So-RandomNumbersinVirtualizedLinuxandtheWhirlwindRNG.pdf)),
 and hooks into the main event loop to get some bits of the timestamp of each event,
-`rdrand` and `rdseed` CPU instructions if available.
+`rdrand` and `rdseed` CPU instructions if available (on aarch64, FEAT_RNG's
+`RNDR` and `RNDRRS`).
 
 ## Reuna blockchain backends
 

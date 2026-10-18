@@ -111,6 +111,11 @@ module Entropy : sig
       The [id] is used as prefix. If only rdrand is available, the return
       value is the concatenation of 512 calls to rdrand.
 
+      On aarch64 with FEAT_RNG, RNDRRS stands in for rdseed and RNDR for
+      rdrand, here and in {!cpu_rng}; the [rdrand_*] and [rdseed_*] counters
+      below count them. Without FEAT_RNG this is [Error `Not_supported], as it
+      was before aarch64 had a CPU RNG here at all.
+
       @raise Failure if rdrand fails 512 times, or if rdseed fails and rdrand
       is not available.
   *)
@@ -136,7 +141,8 @@ module Entropy : sig
       [f] for each pool. *)
 
   val cpu_rng : (g option -> unit -> unit, [`Not_supported]) Result.t
-  (** [cpu_rng g] uses the CPU RNG (rdrand or rdseed) to feed all pools
+  (** [cpu_rng g] uses the CPU RNG (rdrand or rdseed, or on aarch64 RNDR or
+      RNDRRS) to feed all pools
       of [g]. It uses {!feed_pools} internally. If neither rdrand nor rdseed
       are available, [`Not_supported] is returned. *)
 

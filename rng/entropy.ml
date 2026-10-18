@@ -42,13 +42,18 @@ module Cpu_native = struct
   external rdrand : bytes -> int -> bool  = "mc_cpu_rdrand" [@@noalloc]
   external rng_type : unit -> int  = "mc_cpu_rng_type" [@@noalloc]
 
+  (* On aarch64 [`Rdrand] is FEAT_RNG's RNDR and [`Rdseed] its RNDRRS: the
+     same division of labour, a DRBG output against a freshly reseeded one.
+     The 4 bit says which pair this is, and only changes the source names. *)
   let cpu_rng =
-    match rng_type () with
+    match rng_type () land 3 with
     | 0 -> []
     | 1 -> [ `Rdrand ]
     | 2 -> [ `Rdseed ]
     | 3 -> [ `Rdrand ; `Rdseed ]
     | _ -> assert false
+
+  let arm = rng_type () land 4 <> 0
 end
 
 module S = Set.Make(struct
@@ -209,7 +214,10 @@ let cpu_rng =
     let cpu_rng g =
       let randomf = cpu_rng insn
       and source =
-        let s = match insn with `Rdrand -> "rdrand" | `Rdseed -> "rdseed" in
+        let s = match insn, Cpu_native.arm with
+          | `Rdrand, false -> "rdrand" | `Rdseed, false -> "rdseed"
+          | `Rdrand, true -> "rndr" | `Rdseed, true -> "rndrrs"
+        in
         register_source s
       in
       let f () =

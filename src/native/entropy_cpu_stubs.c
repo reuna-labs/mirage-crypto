@@ -3,6 +3,11 @@
  */
 
 #define _POSIX_C_SOURCE 199309L
+/* _POSIX_C_SOURCE alone hides the BSD types <sys/sysctl.h> is written in,
+   which the aarch64 FEAT_RNG probe below needs on macOS. */
+#if defined(__APPLE__)
+#define _DARWIN_C_SOURCE
+#endif
 
 #include <caml/mlvalues.h>
 
@@ -123,6 +128,98 @@ static inline uint64_t read_virtual_count(void)
   isb();
   __asm__ __volatile__("mrs %0, cntvct_el0":"=r"(c));
   return c;
+}
+
+/* FEAT_RNG: RNDR and RNDRRS.
+
+   Without these, aarch64 had no CPU RNG here at all: every seed this library
+   produced on an Arm machine was CNTVCT_EL0 timing jitter, and in a CCA Realm,
+   which has no other source the host does not influence, nothing better was
+   ever mixed in.
+
+   RNDR returns output from a DRBG that the hardware reseeds at a rate of its
+   own choosing; RNDRRS reseeds it first. That is the split Linux makes between
+   arch_get_random_longs and arch_get_random_seed_longs, and it is the one made
+   here: RNDR stands where RDRAND does and RNDRRS where RDSEED does, so
+   rng/entropy.ml drives both architectures through the same two entry points.
+
+   Executing either instruction without the feature is UNDEFINED, so the probe
+   is mandatory, and the probe is the hard part. Whether ID_AA64ISAR0_EL1 may be
+   read depends on the exception level, and on who owns the level above:
+
+   - Solo5. The guest runs at EL1 on hvt, virtio, cca and the other VM targets,
+     where the read is defined. On spt and nitro it is a Linux process at EL0,
+     and Linux traps EL0 reads of the ID registers and emulates them, with a
+     sanitised value that keeps the RNDR field. The exception is sptmac, a
+     Darwin process at EL0, where the read takes SIGILL and the guest is gone.
+     An OCaml guest does not get this far there today -- ocaml-solo5's
+     _nolibc_init aborts before caml_startup, because sptmac refuses the TLS
+     base -- but nothing at link time tells this file which target it is
+     linked into, so if that changes, this read has to be gated first.
+   - Linux, hosted: AT_HWCAP2 & HWCAP2_RNG, the kernel's own reading of the
+     same field, rather than relying on the trap.
+   - macOS, hosted: the hw.optional.arm.FEAT_RNG sysctl. Darwin does not
+     emulate the register read; it delivers SIGILL. (An M3 Pro neither
+     publishes the sysctl nor implements RNDR, so this says "absent" there.)
+   - Anything else: absent, which is the behaviour before this existed. */
+#if defined(__ocaml_freestanding__) || defined(__ocaml_solo5__)
+static int rndr_present (void)
+{
+  uint64_t isar0;
+  __asm__ __volatile__("mrs %0, id_aa64isar0_el1" : "=r"(isar0));
+  /* ID_AA64ISAR0_EL1.RNDR, bits [63:60]: 0b0001 means RNDR and RNDRRS. */
+  return ((isar0 >> 60) & 0xf) >= 1;
+}
+#elif defined(__linux__)
+#include <sys/auxv.h>
+#ifndef AT_HWCAP2
+#define AT_HWCAP2 26
+#endif
+#ifndef HWCAP2_RNG
+#define HWCAP2_RNG (1UL << 16)
+#endif
+static int rndr_present (void)
+{
+  return (getauxval (AT_HWCAP2) & HWCAP2_RNG) != 0;
+}
+#elif defined(__APPLE__)
+#include <sys/types.h>
+#include <sys/sysctl.h>
+static int rndr_present (void)
+{
+  int v = 0;
+  size_t len = sizeof v;
+  return sysctlbyname ("hw.optional.arm.FEAT_RNG", &v, &len, NULL, 0) == 0
+    && v != 0;
+}
+#else
+static int rndr_present (void)
+{
+  return 0;
+}
+#endif
+
+/* MRS <Xt>, RNDR is S3_3_C2_C4_0 and RNDRRS is S3_3_C2_C4_1; older assemblers
+   lack the names. Neither faults when the generator cannot deliver: it returns
+   zero and sets PSTATE.Z, so the flag is what has to be read, and a zero value
+   alone means nothing. The condition is transient by design, so callers retry
+   a bounded number of times. */
+static inline int rndr_step (uint64_t *out)
+{
+  uint64_t v, ok;
+  __asm__ __volatile__("mrs %0, s3_3_c2_c4_0\n\tcset %1, ne"
+                       : "=r"(v), "=r"(ok) :: "cc");
+  *out = v;
+  return (int) ok;
+}
+
+static inline int rndrrs_step (uint64_t *out)
+{
+  uint64_t v, ok;
+  __asm__ __volatile__("mrs %0, s3_3_c2_c4_1\n\tcset %1, ne"
+                       : "=r"(v), "=r"(ok) :: "cc");
+  *out = v;
+  return (int) ok;
 }
 #endif /* aarch64 */
 
@@ -262,6 +359,9 @@ enum cpu_rng_t {
   RNG_NONE   = 0,
   RNG_RDRAND = 1,
   RNG_RDSEED = 2,
+  /* Set alongside the two above when they are FEAT_RNG's RNDR and RNDRRS, so
+     that rng/entropy.ml can name its sources after the instructions they are. */
+  RNG_ARM    = 4,
 };
 
 static int __cpu_rng = RNG_NONE;
@@ -287,6 +387,28 @@ static void detect (void) {
         __cpu_rng |= RNG_RDSEED;
         break;
       }
+#elif defined (__aarch64__)
+  uint64_t r;
+
+  if (!rndr_present ())
+    return;
+
+  /* As on x86, a feature bit is a claim, and the instruction has to deliver
+     at least once before anything relies on it. */
+  for (int i = 0; i < 10; i++)
+    if (rndr_step (&r)) {
+      __cpu_rng |= RNG_RDRAND;
+      break;
+    }
+
+  for (int i = 0; i < 100; i++)
+    if (rndrrs_step (&r)) {
+      __cpu_rng |= RNG_RDSEED;
+      break;
+    }
+
+  if (__cpu_rng != RNG_NONE)
+    __cpu_rng |= RNG_ARM;
 #endif
 }
 
@@ -298,8 +420,17 @@ CAMLprim value mc_cpu_rdseed (value buf, value off) {
   do { ok = _rdseed_step (&r); _mm_pause (); } while ( !(ok | !--i) );
   fill_bytes(buf, sizeof(r), off, &r);
   return Val_bool (ok);
+#elif defined (__aarch64__)
+  /* RNDRRS. The detect check is not a formality: on a core without FEAT_RNG
+     the instruction is UNDEFINED, so this must never run on a guess. */
+  uint64_t r = 0;
+  int ok = 0;
+  if (__cpu_rng & RNG_RDSEED)
+    for (int i = 0; i < 100 && !ok; i++)
+      ok = rndrrs_step (&r);
+  memcpy (_bp_uint8_off (buf, off), &r, sizeof r);
+  return Val_bool (ok);
 #else
-  /* ARM: CPU-assisted randomness here. */
   (void)buf;
   (void)off;
   return Val_false;
@@ -314,8 +445,16 @@ CAMLprim value mc_cpu_rdrand (value buf, value off) {
   do { ok = _rdrand_step (&r); } while ( !(ok | !--i) );
   fill_bytes(buf, sizeof(r), off, &r);
   return Val_bool (ok);
+#elif defined (__aarch64__)
+  /* RNDR, guarded for the same reason as RNDRRS above. */
+  uint64_t r = 0;
+  int ok = 0;
+  if (__cpu_rng & RNG_RDRAND)
+    for (int i = 0; i < 10 && !ok; i++)
+      ok = rndr_step (&r);
+  memcpy (_bp_uint8_off (buf, off), &r, sizeof r);
+  return Val_bool (ok);
 #else
-  /* ARM: CPU-assisted randomness here. */
   (void)buf;
   (void)off;
   return Val_false;

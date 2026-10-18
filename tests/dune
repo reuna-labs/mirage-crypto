@@ -18,6 +18,12 @@
  (modules test_random_runner))
 
 (test
+ (name test_cpu_rng)
+ (modules test_cpu_rng)
+ (libraries mirage-crypto-rng)
+ (package mirage-crypto-rng))
+
+(test
  (name test_urandom_fork)
  (modules test_urandom_fork)
  (libraries mirage-crypto-rng mirage-crypto-rng.unix ounit2 unix)

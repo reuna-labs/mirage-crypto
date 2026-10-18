@@ -1,5 +1,11 @@
 ## Unreleased (Reuna)
 
+- aarch64: use FEAT_RNG's RNDR and RNDRRS as the CPU RNG, in the places
+  RDRAND and RDSEED are used on x86 (bootstrap seed, the periodic feeding
+  task). Detected through ID_AA64ISAR0_EL1 in a Solo5 guest, AT_HWCAP2 on
+  Linux and the hw.optional.arm.FEAT_RNG sysctl on macOS; without FEAT_RNG
+  the timer-only behaviour is unchanged. Sources are named `rndr`/`rndrrs`.
+
 - Add independent `mirage-crypto-bip32`: Bitcoin BIP32 master/neuter/derive,
   fingerprints and raw extended-key serialization over native libsecp256k1
   and Digestif, with no Zarith or generated JavaScript runtime dependency.
