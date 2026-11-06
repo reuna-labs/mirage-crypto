@@ -1,9 +1,6 @@
 (** [Uncommon] is a [Common], now with less name clashes. *)
 
-let kasprintf k fmt =
-  Format.(kfprintf (fun _ -> k (flush_str_formatter ())) str_formatter fmt)
-
-let invalid_arg fmt = kasprintf invalid_arg ("Mirage_crypto: " ^^ fmt)
+let invalid_arg fmt = Format.kasprintf invalid_arg ("Mirage_crypto: " ^^ fmt)
 
 let (//) x y =
   if y < 1 then raise Division_by_zero else
@@ -21,7 +18,9 @@ let unsafe_xor_into src ~src_off dst ~dst_off n =
   Native.xor_into_bytes src src_off dst dst_off n
 
 let xor a b =
-  assert (String.length a = String.length b);
+  if not (String.length a = String.length b) then
+    invalid_arg "xor with strings of different lengths: %u and %u"
+      (String.length a) (String.length b);
   let b' = Bytes.of_string b in
   unsafe_xor_into a ~src_off:0 b' ~dst_off:0 (Bytes.length b');
   Bytes.unsafe_to_string b'

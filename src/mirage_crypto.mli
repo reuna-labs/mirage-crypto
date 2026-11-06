@@ -187,6 +187,7 @@ module type AEAD = sig
 
       This may cause memory issues if an invariant is violated:
       {ul
+      {- [len >= 0].}
       {- [String.length msg - src_off >= len].}
       {- [Bytes.length dst - dst_off >= len].}
       {- [Bytes.length dst - tag_off >= tag_size].}} *)
@@ -201,6 +202,7 @@ module type AEAD = sig
 
       This may cause memory issues if an invariant is violated:
       {ul
+      {- [len >= 0].}
       {- [String.length msg - src_off >= len].}
       {- [Bytes.length dst - dst_off >= len].}
       {- [String.length msg - tag_off >= tag_size].}} *)
@@ -477,7 +479,7 @@ end
 
         This may cause memory issues if the invariant is violated:
         {ul
-        {- [off >= 0 && Bytes.length buf - off >= len].}} *)
+        {- [off >= 0 && len >= 0 && Bytes.length buf - off >= len].}} *)
 
     val unsafe_encrypt_into : key:key -> ctr:ctr -> string -> src_off:int ->
       bytes -> dst_off:int -> int -> unit
@@ -485,8 +487,8 @@ end
 
         This may cause memory issues if an invariant is violated:
         {ul
-        {- [dst_off >= 0 && Bytes.length dst - dst_off >= len],}
-        {- [src_off >= 0 && String.length src - src_off >= len].}} *)
+        {- [dst_off >= 0 && len >= 0 && Bytes.length dst - dst_off >= len],}
+        {- [src_off >= 0 && len >= 0 && String.length src - src_off >= len].}} *)
 
     val unsafe_decrypt_into : key:key -> ctr:ctr -> string -> src_off:int ->
       bytes -> dst_off:int -> int -> unit
@@ -567,7 +569,9 @@ end
     (** The size of a single block. *)
   end
 
-  (** {e Counter with CBC-MAC} mode. *)
+  (** {e Counter with CBC-MAC} mode. Note when using [_into] functions and the
+      tag validation fails the plaintext is temporary exposed in the
+      caller-owned buffer - and zeroed out before the function returns. *)
   module type CCM16 = sig
 
     include AEAD
@@ -633,5 +637,10 @@ module type Stream = sig
   val decrypt : key:key -> string -> result
 end
 
-(** {e Alleged Rivest Cipher 4}. *)
+(** {e Alleged Rivest Cipher 4}.
+
+    Upstream removed ARC4 (mirage/mirage-crypto 6dc6e67) as unused and
+    prone to timing leaks.  The Reuna fork keeps it only because
+    [mirage-crypto-kerberos-legacy] implements RC4-HMAC (RFC 4757) on it;
+    do not use it for anything else. *)
 module ARC4 : Stream
