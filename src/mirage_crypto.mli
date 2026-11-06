@@ -627,20 +627,3 @@ module Chacha20 : sig
       16 bytes or 32 bytes and [nonce] 8 bytes.
   *)
 end
-
-(** General stream cipher type. *)
-module type Stream = sig
-  type key
-  type result = { message : string ; key : key }
-  val of_secret : string -> key
-  val encrypt : key:key -> string -> result
-  val decrypt : key:key -> string -> result
-end
-
-(** {e Alleged Rivest Cipher 4}.
-
-    Upstream removed ARC4 (mirage/mirage-crypto 6dc6e67) as unused and
-    prone to timing leaks.  The Reuna fork keeps it only because
-    [mirage-crypto-kerberos-legacy] implements RC4-HMAC (RFC 4757) on it;
-    do not use it for anything else. *)
-module ARC4 : Stream

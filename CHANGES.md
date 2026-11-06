@@ -1,5 +1,12 @@
 ## Unreleased (Reuna)
 
+- mirage-crypto: `Mirage_crypto.ARC4` and the `Mirage_crypto.Stream` module
+  type are gone, as upstream removed them (6dc6e67: unused, and not constant
+  time).  RC4 moved, unchanged, into mirage-crypto-kerberos-legacy as a private
+  module for RC4-HMAC (etypes 23/24), whose output is pinned by new
+  independently computed known-answer tests.  Breaking for any direct user of
+  `Mirage_crypto.ARC4`; none exists in the Reuna tree.
+
 - aarch64: use FEAT_RNG's RNDR and RNDRRS as the CPU RNG, in the places
   RDRAND and RDSEED are used on x86 (bootstrap seed, the periodic feeding
   task). Detected through ID_AA64ISAR0_EL1 in a Solo5 guest, AT_HWCAP2 on

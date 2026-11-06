@@ -31,5 +31,8 @@ These cipher suites are provided for interoperability with legacy Kerberos
 deployments only.  3DES is vulnerable to Sweet32 (CVE-2016-2183) and RC4 is
 cryptographically broken.  Prefer the AES etypes in mirage-crypto-kerberos
 for new deployments.
+
+RC4 itself is private to this package: mirage-crypto no longer exports it
+(upstream 6dc6e67), and the implementation here is not constant time.
 """
 x-maintenance-intent: [ "(latest)" ]

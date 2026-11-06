@@ -1,4 +1,5 @@
 (library
  (name mirage_crypto_kerberos_legacy)
  (public_name mirage-crypto-kerberos-legacy)
+ (private_modules arc4)
  (libraries mirage-crypto mirage-crypto-rng mirage-crypto-kerberos digestif eqaf))

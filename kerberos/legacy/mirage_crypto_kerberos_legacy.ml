@@ -277,9 +277,7 @@ end) : ENCRYPTION_TYPE = struct
     let k1   = k1_of key key_usage in
     let mac  = hmac_md5 k1 plain in
     let k3   = hmac_md5 k1 mac in
-    let rc4  = Mirage_crypto.ARC4.of_secret k3 in
-    let Mirage_crypto.ARC4.{ message = encrypted; _ } =
-      Mirage_crypto.ARC4.encrypt ~key:rc4 plain in
+    let encrypted = Arc4.crypt ~key:k3 plain in
     mac ^ encrypted
 
   let decrypt ~key ~key_usage ciphertext =
@@ -290,9 +288,7 @@ end) : ENCRYPTION_TYPE = struct
       let encrypted = String.sub ciphertext checksum_bytes (clen - checksum_bytes) in
       let k1 = k1_of key key_usage in
       let k3 = hmac_md5 k1 mac in
-      let rc4 = Mirage_crypto.ARC4.of_secret k3 in
-      let Mirage_crypto.ARC4.{ message = plain; _ } =
-        Mirage_crypto.ARC4.decrypt ~key:rc4 encrypted in
+      let plain = Arc4.crypt ~key:k3 encrypted in
       let expected = hmac_md5 k1 plain in
       if Eqaf.equal expected mac then
         Some (String.sub plain confounder_bytes (String.length plain - confounder_bytes))
