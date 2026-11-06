@@ -248,6 +248,51 @@ let round_trip_cases =
       ~plaintext:"Export-restricted RC4";
   ]
 
+(* RC4-HMAC known answers.  The round trips above would pass with any
+   self-inverse stream cipher, so these pin the ciphertext bytes: key and
+   usage as in [round_trip_cases], confounder 01..08 (the 8 bytes [encrypt]
+   would draw from the RNG), and a 300-byte message so the RC4 keystream
+   runs past one 256-step cycle of its index.  Computed independently in
+   Python (RC4 checked against RFC 6229, HMAC-MD5 from hashlib), and they
+   held unchanged when RC4 moved from Mirage_crypto.ARC4 into this
+   library. *)
+let arcfour_kat_cases =
+  let key = vx "f7 d3 8c 7d f8 e5 d3 08 dd ea 8e bc 53 27 4e 1f" in
+  let msg = String.init 300 (fun i -> Char.chr ((i * 7 + 3) land 0xff)) in
+  let case (type k) (module M : ENCRYPTION_TYPE with type key = k) label ct_hex =
+    test_case @@ fun _ ->
+      let key = M.of_secret key in
+      match M.decrypt ~key ~key_usage:8 (vx ct_hex) with
+      | Some got -> assert_oct_equal ~msg:(label ^ ": plaintext") msg got
+      | None -> assert_failure (label ^ ": known-answer ciphertext rejected")
+  in
+  [
+    case (module Arcfour_hmac) "etype23"
+      "bbef79a132b094e0e4bd661937ccdfc35d0f2aafbf90914d0c4dede4a4c3f090
+       e09bbe2fd79b76ff5f95087ee130f6c30b78a0a1109be42a3fd4fa77eb12d845
+       25c23acbd9209ed59253d49a92d8a228ef03df2a3dccfb94b6a8b3c1713b57e5
+       0268d7fa158bd261fc65739fd3cd1a1b096dc1a8e97c81696554385117f030ba
+       f5bcdc8bc0600d2f2130c10937d62617735f90519e958cb09a1a69f9ed461917
+       d5ef0f79ed918991594dad659ddc7cf6929231335fdd6de5cb75e1c6fb34cb57
+       7bfe429ec8bfc20f4b37cf68265df583f7021737cc1aa0a73921c65656cbdd43
+       8c1b35e903a1f0b800eb13d1e63dca75b918ed8a6e508c4e6ff6ccc7c0bae0ec
+       adcb95b455673314da057c0e5d1d47a29a6e73d88a01e42bb9563cbfac0eed53
+       4fb911317abdc6bcc940c0a2275cc4d4f2578e8272a7b1885058f58d5ba4aeb2
+       d126a89a";
+    case (module Arcfour_hmac_exp) "etype24"
+      "a84386ab5370982ef2bd4accf7f769b9ff147bc89c246cdc3196259af766217e
+       0b151932c9aa23e558b1bbf946a93071cc4e21167f0026f8395947fb2ae84dbc
+       3cf7711a97131de7445ecd15840835265f17e385f473f540190dcb8be2173134
+       4eb892cc812bf42492f26f84ca6326d22f19269fc5e5050b8fad3e3f04a875a7
+       d0c2e430d9c22ad7c82d77be32d2ac2412a94ad4e2d7fcdf07e0a79f57f61f4a
+       82279ad748bc0a9414e710e933eea323c2fd418802a2de99ab836425b3bed118
+       1c62bc0a506e875130c683aae3773121553319eb5025273b5a03cbcb7a555714
+       204b969309a38d451c375ac44f455e87029b02b2b4c0a3d5014dcb78b7e671af
+       b8a2e9536f06b048e57851003315f217d57c101b856ac5c2fa261f12671cfe11
+       582f9cbcbf3e59ef8682510108b33307711e367185288aedd72e278f092cc446
+       d4b0580d";
+  ]
+
 (* Verify that MAC tampering causes decrypt to return None *)
 let tamper_cases =
   let case (type k) (module M : ENCRYPTION_TYPE with type key = k) label key_hex =
@@ -458,6 +503,7 @@ let suite =
     "arcfour_s2k"  >::: arcfour_s2k_cases;
     "aes_cts_raw"  >::: cts_raw_cases;
     "round_trips"  >::: round_trip_cases;
+    "arcfour_kat"  >::: arcfour_kat_cases;
     "tamper_check" >::: tamper_cases;
     "generate"     >::: generate_cases;
     "checksum"     >::: checksum_cases;
